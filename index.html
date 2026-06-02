@@ -1,0 +1,918 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<title>Lane Switch ULTIMATE+ STORM</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+
+<style>
+
+body{
+margin:0;
+overflow:hidden;
+font-family:Arial;
+background:#111827;
+}
+
+canvas{
+display:block;
+}
+
+.box{
+position:fixed;
+background:#ffffffcc;
+padding:8px 14px;
+border-radius:14px;
+font-weight:bold;
+backdrop-filter:blur(6px);
+font-size:13px;
+z-index:15;
+}
+
+#ui{
+top:8px;
+left:50%;
+transform:translateX(-50%);
+}
+
+#menuBtn{
+top:8px;
+left:8px;
+}
+
+#rankBtn{
+top:8px;
+right:8px;
+}
+
+#nameBox{
+top:48px;
+left:50%;
+transform:translateX(-50%);
+}
+
+#replayBtn{
+bottom:30px;
+left:50%;
+transform:translateX(-50%);
+display:none;
+cursor:pointer;
+}
+
+.panel{
+position:fixed;
+top:48px;
+background:#ffffffdd;
+border-radius:16px;
+padding:10px;
+display:none;
+font-size:12px;
+z-index:30;
+}
+
+#menuPanel{
+left:8px;
+}
+
+#rankPanel{
+right:8px;
+width:260px;
+}
+
+button{
+padding:10px 22px;
+border:none;
+border-radius:30px;
+background:#222;
+color:#fff;
+font-weight:bold;
+font-size:13px;
+margin:4px;
+cursor:pointer;
+transition:.2s;
+}
+
+button:hover{
+transform:scale(1.05);
+}
+
+#lobby{
+position:fixed;
+inset:0;
+display:flex;
+flex-direction:column;
+align-items:center;
+justify-content:center;
+gap:18px;
+z-index:20;
+color:#fff;
+text-align:center;
+background:linear-gradient(120deg,#0b1d3a,#123c69,#1a5c7a);
+}
+
+#lobby h1{
+font-size:52px;
+margin:0;
+text-shadow:0 0 20px #7dd3fc;
+}
+
+#lobbyMode{
+color:#ffd27d;
+}
+
+#lobby button{
+padding:14px 40px;
+font-size:16px;
+border-radius:40px;
+background:linear-gradient(135deg,#ffd27d,#ffb703);
+color:#3a2a00;
+}
+
+.boostWarn{
+color:#ff4444;
+font-weight:bold;
+animation:blink .5s infinite;
+}
+
+@keyframes blink{
+50%{
+opacity:.3;
+}
+}
+
+</style>
+</head>
+
+<body>
+
+<div id="lobby">
+
+<h1>🌩️ LANE SWITCH</h1>
+
+<div>
+Chế độ:
+<span id="lobbyMode">NORMAL</span>
+</div>
+
+<button onclick="startGame()">
+▶ BẮT ĐẦU
+</button>
+
+</div>
+
+<div id="ui" class="box">
+
+Score <span id="score">0</span> |
+Speed <span id="spd">0</span> |
+❤️ <span id="reviveUI">0</span> |
+<span id="mode">NORMAL</span>
+|
+<span id="boostUI"></span>
+
+</div>
+
+<div id="menuBtn" class="box" onclick="backToLobby()">
+☰ MENU
+</div>
+
+<div id="rankBtn" class="box" onclick="toggle('rankPanel')">
+🏆 RANK
+</div>
+
+<div id="nameBox" class="box">
+
+Tên:
+<input id="nameInput" placeholder="Nhập 1 lần">
+
+</div>
+
+<div id="replayBtn" class="box" onclick="replay()">
+🔄 CHƠI LẠI
+</div>
+
+<div id="menuPanel" class="panel">
+
+<button onclick="setMode('NORMAL')">NORMAL</button>
+<button onclick="setMode('HARD')">HARD</button>
+<button onclick="setMode('SUPER')">SUPER</button>
+<button onclick="setMode('MONSTER')">MONSTER</button>
+<button onclick="setMode('EVOLUTION')">EVOLUTION+</button>
+<button onclick="setMode('STORM')">STORM</button>
+
+<hr>
+
+<button onclick="resetModeRank()">
+🔄 RESET MODE
+</button>
+
+</div>
+
+<div id="rankPanel" class="panel">
+<div id="rankList"></div>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+
+const c=document.getElementById("game");
+const x=c.getContext("2d");
+
+let lanes=[];
+
+function resize(){
+
+c.width=innerWidth;
+c.height=innerHeight;
+
+lanes=[
+c.width/2-180,
+c.width/2-60,
+c.width/2+60,
+c.width/2+180
+ ];
+
+}
+
+window.onresize=resize;
+resize();
+
+let lane=1;
+let score=0;
+let speed=4;
+let spawn=0;
+let obs=[];
+
+let mode="NORMAL";
+let gameOver=false;
+let revive=0;
+let playing=false;
+
+const EVO_STEP=1000;
+const EVO_MAX=15;
+
+let evoLevel=0;
+let evoFlash=0;
+let shake=0;
+let evoNight=false;
+
+let stormFlash=0;
+let stormLane=-1;
+let stormTimer=0;
+let stormStayTimer=null;
+
+let stormBoostTimer=0;
+
+let rain=[];
+
+for(let i=0;i<120;i++){
+
+rain.push({
+x:Math.random()*innerWidth,
+y:Math.random()*innerHeight,
+s:8+Math.random()*10
+});
+
+}
+
+let playerName=localStorage.getItem("playerName")||"";
+
+const nameInput=document.getElementById("nameInput");
+
+if(playerName){
+
+nameInput.value=playerName;
+nameInput.disabled=true;
+
+}
+
+nameInput.onchange=()=>{
+
+if(!playerName&&nameInput.value.trim()){
+
+playerName=nameInput.value.trim();
+
+localStorage.setItem("playerName",playerName);
+
+nameInput.disabled=true;
+
+}
+
+};
+
+function toggle(id){
+
+["menuPanel","rankPanel"].forEach(p=>{
+
+if(p!==id){
+document.getElementById(p).style.display="none";
+}
+
+});
+
+let el=document.getElementById(id);
+
+el.style.display=
+el.style.display==="block"
+?"none"
+:"block";
+
+}
+
+function startGame(){
+
+document.getElementById("lobby").style.display="none";
+document.getElementById("menuPanel").style.display="none";
+
+playing=true;
+
+init();
+
+}
+
+function backToLobby(){
+
+playing=false;
+gameOver=false;
+
+document.getElementById("lobby").style.display="flex";
+
+document.getElementById("menuPanel").style.display="block";
+
+document.getElementById("replayBtn").style.display="none";
+
+}
+
+function setMode(m){
+
+mode=m;
+
+document.getElementById("mode").innerText=m;
+document.getElementById("lobbyMode").innerText=m;
+
+showRank();
+
+}
+
+function reviveByMode(){
+
+return{
+NORMAL:2,
+HARD:3,
+SUPER:4,
+MONSTER:5,
+STORM:5,
+EVOLUTION:6
+}[mode]||2;
+
+}
+
+function init(){
+
+lane=1;
+score=0;
+speed=4;
+spawn=0;
+obs=[];
+
+revive=reviveByMode();
+
+evoLevel=0;
+evoFlash=0;
+shake=0;
+evoNight=false;
+
+stormFlash=0;
+stormLane=-1;
+stormTimer=0;
+stormStayTimer=null;
+
+stormBoostTimer=0;
+
+gameOver=false;
+
+}
+
+function replay(){
+
+playing=true;
+
+init();
+
+document.getElementById("replayBtn").style.display="none";
+
+}
+
+function spawnObs(){
+
+obs.push({
+lane:Math.floor(Math.random()*4),
+y:-120,
+h:60+Math.random()*100
+});
+
+}
+
+function evoCheck(){
+
+if(mode!=="EVOLUTION")return;
+
+let lvl=Math.min(EVO_MAX,Math.floor(score/EVO_STEP));
+
+if(lvl>evoLevel){
+
+evoLevel=lvl;
+
+speed+=0.9;
+
+if(lvl%2===0){
+revive++;
+}
+
+if(lvl>=6){
+evoNight=true;
+}
+
+evoFlash=40;
+shake=28;
+
+}
+
+}
+
+function update(){
+
+if(!playing||gameOver)return;
+
+spawn++;
+
+speed+=0.0018;
+
+if(spawn>80){
+
+spawnObs();
+spawn=0;
+
+}
+
+let moveSpeed=speed;
+
+// BOOST X2 TRONG 30 GIÂY
+if(stormBoostTimer>0){
+
+moveSpeed=speed*2;
+
+stormBoostTimer--;
+
+}else{
+
+moveSpeed=speed;
+
+}
+
+obs.forEach(o=>{
+o.y+=moveSpeed;
+});
+
+obs=obs.filter(o=>o.y<c.height+120);
+
+obs.forEach(o=>{
+
+if(
+o.lane===lane &&
+o.y+o.h>c.height-120 &&
+o.y<c.height-80
+){
+
+if(revive>0){
+
+revive--;
+shake=20;
+
+obs=[];
+
+}else{
+
+gameOver=true;
+
+document.getElementById("replayBtn").style.display="block";
+
+saveRank();
+
+}
+
+}
+
+});
+
+// STORM MODE
+
+if(mode==="STORM"){
+
+if(Math.random()<0.02){
+
+stormFlash=12;
+shake=20;
+
+}
+
+// tạo lane sét
+
+if(stormTimer<=0){
+
+stormLane=Math.floor(Math.random()*4);
+
+// chỉ giữ 0.5s nếu player ko đứng
+stormTimer=30;
+
+stormStayTimer=null;
+
+}else{
+
+stormTimer--;
+
+}
+
+// player đứng trong ô sét
+
+if(lane===stormLane){
+
+// giữ thêm 0.5s
+if(stormTimer<30){
+stormTimer=30;
+}
+
+if(stormStayTimer===null){
+
+stormStayTimer=30;
+
+}else{
+
+stormStayTimer--;
+
+}
+
+// quá 0.5s => dính sét
+
+if(stormStayTimer<=0){
+
+if(revive>0){
+
+revive--;
+
+shake=40;
+
+// obstacle x2 trong 30 giây
+stormBoostTimer=1800;
+
+// đẩy player
+if(lane<=1){
+lane++;
+}else{
+lane--;
+}
+
+obs=[];
+
+stormStayTimer=null;
+
+stormTimer=0;
+
+}else{
+
+gameOver=true;
+
+document.getElementById("replayBtn").style.display="block";
+
+saveRank();
+
+}
+
+}
+
+}else{
+
+// thoát được => lane quay về bình thường
+stormStayTimer=null;
+
+if(stormTimer>30){
+stormTimer=30;
+}
+
+}
+
+// mưa
+
+rain.forEach(r=>{
+
+r.y+=r.s*1.5;
+r.x-=4;
+
+if(r.y>c.height){
+
+r.y=-20;
+r.x=Math.random()*c.width;
+
+}
+
+});
+
+}
+
+evoCheck();
+
+score++;
+
+document.getElementById("score").innerText=score;
+document.getElementById("spd").innerText=moveSpeed.toFixed(1);
+document.getElementById("reviveUI").innerText=revive;
+
+// UI BOOST
+
+if(stormBoostTimer>0){
+
+document.getElementById("boostUI").innerHTML=
+"<span class='boostWarn'>⚡ X2 SPEED</span>";
+
+}else{
+
+document.getElementById("boostUI").innerHTML="";
+
+}
+
+}
+
+function draw(){
+
+let dx=shake?(Math.random()*6-3):0;
+let dy=shake?(Math.random()*6-3):0;
+
+if(shake>0){
+shake--;
+}
+
+x.setTransform(1,0,0,1,dx,dy);
+
+x.clearRect(-dx,-dy,c.width,c.height);
+
+// nền
+
+if(mode==="NORMAL"){
+x.fillStyle="#0f172a";
+}else if(mode==="HARD"){
+x.fillStyle="#1f2937";
+}else if(mode==="SUPER"){
+x.fillStyle="#3b0764";
+}else if(mode==="MONSTER"){
+x.fillStyle="#3f0000";
+}
+
+if(mode!=="STORM" && mode!=="EVOLUTION"){
+x.fillRect(0,0,c.width,c.height);
+}
+
+// STORM
+
+if(mode==="STORM"){
+
+x.fillStyle="#374151";
+x.fillRect(0,0,c.width,c.height);
+
+x.strokeStyle="rgba(255,255,255,0.25)";
+
+rain.forEach(r=>{
+
+x.beginPath();
+x.moveTo(r.x,r.y);
+x.lineTo(r.x-4,r.y+14);
+x.stroke();
+
+});
+
+if(stormFlash>0){
+
+stormFlash--;
+
+x.fillStyle="rgba(255,255,255,0.35)";
+x.fillRect(0,0,c.width,c.height);
+
+}
+
+}
+
+// EVOLUTION
+
+if(mode==="EVOLUTION"){
+
+if(evoNight){
+
+x.fillStyle="#020617";
+x.fillRect(0,0,c.width,c.height);
+
+}else{
+
+let g=x.createLinearGradient(0,0,c.width,c.height);
+
+g.addColorStop(0,hsl(${(score/8)%360},80%,55%)); g.addColorStop(1,hsl(${(score/5)%360},90%,20%));
+
+x.fillStyle=g;
+
+x.fillRect(0,0,c.width,c.height);
+
+}
+
+}
+
+// lanes
+
+lanes.forEach((l,i)=>{
+
+if(mode==="STORM" && i===stormLane){
+
+if(lane===stormLane){
+
+if(Math.floor(stormStayTimer/5)%2===0){
+
+x.fillStyle="rgba(255,0,0,0.8)";
+
+}else{
+
+x.fillStyle="rgba(255,255,255,0.8)";
+
+}
+
+}else{
+
+x.fillStyle="rgba(255,255,0,0.45)";
+
+}
+
+}else{
+
+x.fillStyle=evoNight?"#ffffff11":"#fff3";
+
+}
+
+x.fillRect(l-40,0,80,c.height);
+
+});
+
+// PLAYER
+
+if(mode==="STORM"){
+
+x.fillStyle="#7dd3fc";
+
+x.shadowBlur=25;
+x.shadowColor="#7dd3fc";
+
+}else{
+
+x.fillStyle="#ff5252";
+
+}
+
+x.beginPath();
+x.arc(lanes[lane],c.height-100,20,0,Math.PI*2);
+x.fill();
+
+x.shadowBlur=0;
+
+// obstacle
+
+obs.forEach(o=>{
+
+let stormOffset=
+mode==="STORM"
+?Math.sin(o.y*0.05)*25
+:0;
+
+if(mode==="STORM"){
+x.fillStyle="#e5e7eb";
+}else{
+x.fillStyle="#333";
+}
+
+x.fillRect(
+lanes[o.lane]-22+stormOffset,
+o.y,
+44,
+o.h
+);
+
+});
+
+x.setTransform(1,0,0,1,0,0);
+
+}
+
+function rankKey(){
+return"rank_"+mode;
+}
+
+function saveRank(){
+
+if(!playerName)return;
+
+let list=JSON.parse(localStorage.getItem(rankKey()))||[];
+
+list.push({
+name:playerName,
+score
+});
+
+list.sort((a,b)=>b.score-a.score);
+
+localStorage.setItem(
+rankKey(),
+JSON.stringify(list.slice(0,10))
+);
+
+showRank();
+
+}
+
+function showRank(){
+
+let list=JSON.parse(localStorage.getItem(rankKey()))||[];
+
+document.getElementById("rankList").innerHTML=
+"<b>"+mode+" LEADERBOARD</b><br>"+
+(
+list.map((r,i)=>${i+1}. ${r.name} - ${r.score}).join("<br>")
+||"Chưa có"
+);
+
+}
+
+function resetModeRank(){
+
+if(confirm("Reset rank "+mode+" ?")){
+
+localStorage.removeItem(rankKey());
+
+showRank();
+
+}
+
+}
+
+c.onclick=(e)=>{
+
+if(!playing||gameOver)return;
+
+let tapX=e.clientX;
+
+if(tapX<c.width/2){
+
+if(lane>0){
+lane--;
+}
+
+}else{
+
+if(lane<3){
+lane++;
+}
+
+}
+
+}
+
+document.addEventListener("keydown",(e)=>{
+
+if(!playing||gameOver)return;
+
+if(e.key==="ArrowLeft"){
+
+if(lane>0){
+lane--;
+}
+
+}
+
+if(e.key==="ArrowRight"){
+
+if(lane<3){
+lane++;
+}
+
+}
+
+});
+
+showRank();
+
+(function loop(){
+
+update();
+draw();
+
+requestAnimationFrame(loop);
+
+})();
+
+</script>
+
+</body>
+</html>
